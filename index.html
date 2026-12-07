@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Hanna's Nonograms</title>
+<meta name="claude:search" content="A nonogram (picross, griddlers) puzzle page: fill and cross cells on a graph-paper grid so each row and column matches its number clues. Make new puzzles in several sizes and levels, get step-by-step hints, check for mistakes, and type in the clues of a puzzle from a book to solve it with the same helpers.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
@@ -244,6 +245,24 @@ button.danger { border-color: var(--error); color: var(--error); }
 .stepper input::-webkit-outer-spin-button, .stepper input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .custom-note { grid-column: 1 / -1; margin: 0; font-size: 0.85rem; color: var(--muted); min-height: 1.2em; }
 .custom-note.bad { color: var(--error); }
+/* Paper puzzle: a button under the New puzzle choices opens its own pop-up for typing the clues. */
+.paper-link { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.paper-link button { width: 100%; justify-content: center; }
+.paper-card { box-sizing: border-box; max-width: 460px; max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow: auto; }
+.paper-card .intro { font-size: 0.9rem; color: var(--muted); }
+.paper-card label { display: block; font-size: 0.8rem; font-weight: 600; color: var(--muted); letter-spacing: 0.04em; text-transform: uppercase; margin: 12px 0 4px; }
+.paper-card label .where { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.paper-card input, .paper-card textarea {
+  display: block; width: 100%; box-sizing: border-box; color: var(--fg); background: var(--paper);
+  border: 1px solid var(--line-strong); border-radius: 8px; padding: 6px 8px;
+}
+.paper-card input { font: 500 1rem var(--font-body); min-height: 38px; }
+.paper-card textarea { font: 0.95rem/1.45 var(--font-clue); resize: vertical; min-height: 7.5em; }
+.paper-card input:focus-visible, .paper-card textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.paper-note { margin: 12px 0 0; font-size: 0.9rem; color: var(--fg); min-height: 1.3em; line-height: 1.4; }
+.paper-note.bad { color: var(--error); }
+.paper-note ul { margin: 4px 0 0; padding-left: 18px; }
+.paper-card .wi-actions { margin-top: 14px; }
 /* Making a puzzle: spinner, progress and a Stop button, floating at the bottom of the screen
    (fixed, so it shows wherever the board ends and doesn't change the layout). */
 .making {
@@ -476,7 +495,7 @@ html.focus .toolbar { flex-wrap: wrap; }
 
     <section class="help">
       <h2>Keyboard</h2>
-      <p>Arrow keys to move, <kbd>Space</kbd> to fill, <kbd>X</kbd> to mark, <kbd>C</kbd> to add a candidate, <kbd>H</kbd> for a hint, <kbd>W</kbd> for What if (Extra hard), <kbd>Ctrl</kbd>+<kbd>Z</kbd> to undo.</p>
+      <p>Arrow keys to move, <kbd>Space</kbd> to fill, <kbd>X</kbd> to mark, <kbd>C</kbd> to add a candidate, <kbd>H</kbd> for a hint, <kbd>W</kbd> for What if (Extra hard, paper puzzles), <kbd>Ctrl</kbd>+<kbd>Z</kbd> to undo.</p>
       <p><a href="https://activityworkshop.net/puzzlesgames/nonograms/tutorial.html" target="_blank" rel="noopener">How to solve a nonogram</a></p>
     </section>
   </section>
@@ -526,6 +545,25 @@ html.focus .toolbar { flex-wrap: wrap; }
       <div class="wi-actions">
         <button id="newMake" class="primary">Make puzzle</button>
         <button id="newCancel">Cancel</button>
+      </div>
+      <div class="paper-link"><button id="paperOpen" aria-haspopup="dialog">Puzzle from paper</button></div>
+    </div>
+  </div>
+  <!-- Paper puzzle: type the clues of a puzzle from a book; the page solves it, then it plays like any other. -->
+  <div class="wi-pop" id="paperPop" hidden>
+    <div class="wi-card new-card paper-card" role="dialog" aria-modal="true" aria-labelledby="paperTitle">
+      <h2 id="paperTitle">Puzzle from paper</h2>
+      <p class="intro">Type the clues, one line per column or row, with spaces between the numbers. Type 0 for an empty line. Typos show when you press Check and open.</p>
+      <label for="paperName">Name <span class="where">(optional)</span></label>
+      <input id="paperName" type="text" autocomplete="off" placeholder="Book, page">
+      <label for="paperCols">Column clues <span class="where" id="paperColsWhere">left to right, top number first</span></label>
+      <textarea id="paperCols" rows="6" spellcheck="false" autocapitalize="off" autocomplete="off" inputmode="numeric"></textarea>
+      <label for="paperRows">Row clues <span class="where" id="paperRowsWhere">top to bottom, left number first</span></label>
+      <textarea id="paperRows" rows="6" spellcheck="false" autocapitalize="off" autocomplete="off" inputmode="numeric"></textarea>
+      <div class="paper-note" id="paperNote" aria-live="polite"></div>
+      <div class="wi-actions">
+        <button id="paperMake" class="primary">Check and open</button>
+        <button id="paperCancel">Cancel</button>
       </div>
     </div>
   </div>
@@ -1045,11 +1083,11 @@ function gradePuzzle(rows, cols) {
 
 const LEVELS = ["easy", "medium", "hard", "giveup", "nohands"];
 // "giveup" is shown as "Extra hard" (renamed from "Just give up" 14 Nov 2026); the id stays so saved puzzles keep their level.
-const LEVEL_NAMES = { easy: "Easy", medium: "Medium", hard: "Hard", giveup: "Extra hard", nohands: "Look mum no hands" };
+const LEVEL_NAMES = { easy: "Easy", medium: "Medium", hard: "Hard", giveup: "Extra hard", nohands: "Look mum no hands", paper: "Paper" };
 // "Look mum no hands" (added 14 Nov 2026): Extra hard puzzles, but no Check and no Hint, and since 16 Nov 2026 no What if.
 // Hard has no Check either; its Hint names the row of a mistake instead.
 const usesWhatIf = lv => lv === "giveup" || lv === "nohands"; // made by the what-if generator
-const hasWhatIf = lv => lv === "giveup"; // What if button and W key (removed from Look mum no hands 16 Nov 2026)
+const hasWhatIf = lv => lv === "giveup" || lv === "paper"; // What if button and W key (removed from Look mum no hands 16 Nov 2026)
 const hasCheck = lv => lv !== "hard" && lv !== "nohands";
 const hasHint = lv => lv !== "nohands";
 // Score bands per size [Medium from, Hard from], calibrated 12 Nov 2026 on 200 puzzles per size from
@@ -1318,6 +1356,108 @@ function whatIfHint(rows, cols, k) {
   };
 }
 
+// ---------- paper puzzles ----------
+// Clues typed from a puzzle on paper: one line per column or row, numbers separated by spaces (commas
+// also work), 0 for an empty line. Blank lines at the end are ignored. { clues, errors }
+const PAPER_MAX = 80;
+function paperParse(text, axis) {
+  const lines = String(text || "").replace(/\r/g, "").split("\n");
+  while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+  const Axis = axis[0].toUpperCase() + axis.slice(1), clues = [], errors = [];
+  lines.forEach((l, i) => {
+    const t = l.trim().split(/[\s,;]+/).filter(Boolean);
+    if (!t.length) { errors.push(`${Axis} ${i + 1} is empty: type 0 for an empty ${axis}.`); clues.push([]); return; }
+    const bad = t.find(x => !/^\d+$/.test(x));
+    if (bad) { errors.push(`${Axis} ${i + 1}: "${bad}" isn't a number.`); clues.push([]); return; }
+    const n = t.map(Number);
+    if (n.length === 1 && n[0] === 0) { clues.push([]); return; }
+    if (n.includes(0)) { errors.push(`${Axis} ${i + 1}: 0 only goes on its own, for an empty ${axis}.`); clues.push([]); return; }
+    clues.push(n);
+  });
+  return { clues, errors };
+}
+// Problems that show without solving: lines too long for the grid, and totals that don't match.
+function paperCheck(rows, cols) {
+  const R = rows.length, C = cols.length, out = [];
+  if (C > PAPER_MAX) out.push(`Up to ${PAPER_MAX} columns.`);
+  if (R > PAPER_MAX) out.push(`Up to ${PAPER_MAX} rows.`);
+  const need = clue => clue.reduce((a, b) => a + b, 0) + Math.max(0, clue.length - 1);
+  if (R) cols.forEach((clue, i) => { if (need(clue) > R) out.push(`Column ${i + 1} (${clue.join(" ")}) needs ${need(clue)} cells, but there are ${R} rows.`); });
+  if (C) rows.forEach((clue, i) => { if (need(clue) > C) out.push(`Row ${i + 1} (${clue.join(" ")}) needs ${need(clue)} cells, but there are ${C} columns.`); });
+  const sum = a => a.flat().reduce((x, y) => x + y, 0);
+  if (R && C && sum(rows) !== sum(cols)) out.push(`The rows add up to ${sum(rows)} filled cells and the columns to ${sum(cols)}, so a number is missing or mistyped.`);
+  return out;
+}
+// When typed clues have no solution: the lines that, left out, let line logic finish without a clash
+// (the likely typos). Line logic as in wiPropagate, skipping one line (index: rows first, then columns).
+function paperSuspects(rows, cols) {
+  const R = rows.length, C = cols.length, Q = R + C, out = [];
+  const fits = skip => {
+    const g = new Int8Array(R * C).fill(-1), inQ = new Uint8Array(Q).fill(1), buf = [], res = [];
+    let q = [...Array(Q).keys()];
+    while (q.length) {
+      const next = [];
+      for (const x of q) {
+        inQ[x] = 0;
+        if (x === skip) continue;
+        const isRow = x < R, i = isRow ? x : x - R, n = isRow ? C : R;
+        buf.length = res.length = n;
+        for (let t = 0; t < n; t++) buf[t] = g[isRow ? i * C + t : t * C + i];
+        if (!solveLineFast(isRow ? rows[i] : cols[i], buf, res)) return false;
+        for (let t = 0; t < n; t++) if (res[t] !== buf[t]) {
+          g[isRow ? i * C + t : t * C + i] = res[t];
+          const y = isRow ? R + t : t;
+          if (!inQ[y]) { inQ[y] = 1; next.push(y); }
+        }
+      }
+      q = next;
+    }
+    return g;
+  };
+  // Lines whose removal lets the rest solve completely come first, with the clue that would fit there.
+  for (let x = 0; x < Q; x++) {
+    const g = fits(x);
+    if (!g) continue;
+    const isRow = x < R, i = isRow ? x : x - R, n = isRow ? C : R;
+    const line = Array.from({ length: n }, (_, t) => g[isRow ? i * C + t : t * C + i]);
+    out.push({ axis: isRow ? "row" : "col", index: i, fits: line.includes(-1) ? null : clueOf(line) });
+  }
+  return out.sort((a, b) => !!b.fits - !!a.fits);
+}
+// Solves typed clues: line logic, then what-ifs, then (for puzzles that need more) a search that stops
+// at a second solution. { status: "unique" | "none" | "multiple" | "timeout", solution (strings), clash }
+function paperSolve(rows, cols, ms = 10000) {
+  const R = rows.length, C = cols.length, end = performance.now() + ms;
+  const g = new Int8Array(R * C).fill(-1);
+  const first = wiPropagate(rows, cols, g, [...Array(R).keys()], [...Array(C).keys()]);
+  if (!first.ok) return { status: "none", clash: first.clash };
+  const out = t => ({ status: "unique", solution: Array.from({ length: R }, (_, r) => [...t.slice(r * C, r * C + C)].map(v => (v ? "#" : ".")).join("")) });
+  let from = 0;
+  while (g.includes(-1)) {
+    if (performance.now() > end) return { status: "timeout" };
+    const f = wiFind(rows, cols, g, false, from);
+    if (!f) break;
+    from = f.r * C + f.c; g[from] = 1 - f.v;
+    if (!wiPropagate(rows, cols, g, [f.r], [f.c]).ok) return { status: "none", clash: null };
+  }
+  if (!g.includes(-1)) return out(g);
+  const sols = []; let late = false;
+  const dfs = t => {
+    if (performance.now() > end) { late = true; return; }
+    const p = t.indexOf(-1);
+    if (p < 0) { sols.push(t); return; }
+    for (const v of [1, 0]) {
+      const u = t.slice(); u[p] = v;
+      if (wiPropagate(rows, cols, u, [(p / C) | 0], [p % C]).ok) dfs(u);
+      if (sols.length > 1 || late) return;
+    }
+  };
+  dfs(g);
+  if (sols.length > 1) return { status: "multiple" };
+  if (late) return { status: "timeout" };
+  return sols.length ? out(sols[0]) : { status: "none", clash: null };
+}
+
 (function () {
   // ---------- storage (every call wrapped; in-memory copy keeps the page working without it) ----------
   const mem = {};
@@ -1368,6 +1508,7 @@ function whatIfHint(rows, cols, k) {
   // the same grader; generated ones keep the result.
   const builtinLevels = {};
   function levelFor(p) {
+    if (p.paper) return "paper"; // typed from a puzzle on paper: not graded, all helpers
     if (LEVELS.includes(p.level)) return p.level;
     if (builtinLevels[p.id]) return builtinLevels[p.id];
     const R = p.rows.length, C = p.cols.length, g = gradePuzzle(p.rows, p.cols);
@@ -2108,7 +2249,8 @@ function whatIfHint(rows, cols, k) {
   }
   function openHint() {
     if (solved || view !== "play" || !hasHint(levelFor(P))) return;
-    const h = makeHint(P.rows, P.cols, SOL, cells, levelFor(P) === "hard");
+    let h = makeHint(P.rows, P.cols, SOL, cells, levelFor(P) === "hard");
+    if (!h && !checkSolved()) h = { kind: "stuck", targets: [], snapshot: [], steps: [{ text: "No single row, column or what-if gives anything new here. This spot needs a longer guess: try What if on a cell and follow it further." }] };
     if (!h) return;
     clearTimeout(hintFade);
     const wasHidden = hintEl.hidden;
@@ -2363,7 +2505,7 @@ function whatIfHint(rows, cols, k) {
     }
     if (P) dropIfUntouched(P.id);
     // Patterns are numbered on their own, so a first-time visitor starts with Pattern No. 1.
-    const number = Math.max(0, ...generated.map(q => q.number || 0)) + 1;
+    const number = Math.max(0, ...generated.filter(q => !q.paper).map(q => q.number || 0)) + 1;
     const id = "gen-" + Date.now().toString(36) + randomSeeds(1)[0].toString(36).slice(0, 4);
     const entry = { id, number, title: `Pattern No. ${number}`, created: Date.now(), level: p.level, score: p.score, rows: p.rows, cols: p.cols, solution: p.solution };
     if (p.whatIfs) entry.whatIfs = p.whatIfs;
@@ -2425,6 +2567,116 @@ function whatIfHint(rows, cols, k) {
     }
   }, true);
 
+  // ---------- puzzle from paper ----------
+  // The clues are typed in (Hanna's phase 1; reading a photo comes later), then checked and solved
+  // when you press Check and open. The draft is kept until the puzzle opens, so closing the
+  // pop-up doesn't lose typing.
+  const PAPER_DRAFT = "nonogram:paperDraft";
+  const paperPop = document.getElementById("paperPop"), paperName = document.getElementById("paperName");
+  const paperCols = document.getElementById("paperCols"), paperRows = document.getElementById("paperRows");
+  const paperNote = document.getElementById("paperNote"), paperMake = document.getElementById("paperMake");
+  const paperWhere = { cols: document.getElementById("paperColsWhere"), rows: document.getElementById("paperRowsWhere") };
+  const WHERE_TEXT = { cols: "left to right, top number first", rows: "top to bottom, left number first" };
+  function paperRead() {
+    const c = paperParse(paperCols.value, "column"), r = paperParse(paperRows.value, "row");
+    return { cols: c.clues, rows: r.clues, errors: [...c.errors, ...r.errors] };
+  }
+  function setPaperNote(lines, bad, head = "") {
+    paperNote.innerHTML = "";
+    paperNote.classList.toggle("bad", bad);
+    if (head) paperNote.appendChild(document.createTextNode(head));
+    if (lines.length === 1 && !head) { paperNote.textContent = lines[0]; return; }
+    if (!lines.length) return;
+    const ul = document.createElement("ul");
+    lines.slice(0, 4).forEach(t => ul.appendChild(Object.assign(document.createElement("li"), { textContent: t })));
+    if (lines.length > 4) ul.appendChild(Object.assign(document.createElement("li"), { textContent: `and ${lines.length - 4} more.` }));
+    paperNote.appendChild(ul);
+  }
+  // While typing, only the size so far; problems show when Check and open is pressed (Hanna's choice:
+  // warnings while typing were annoying).
+  function paperLive() {
+    const d = paperRead(), C = d.cols.length, R = d.rows.length;
+    setPaperNote([C && R ? `${C} columns, ${R} rows so far.` : C ? `${C} columns so far. Now the rows.` : R ? `${R} rows so far. Now the columns.` : ""].filter(Boolean), false);
+    paperMake.disabled = !C || !R;
+    store.set(PAPER_DRAFT, { name: paperName.value, cols: paperCols.value, rows: paperRows.value });
+  }
+  // Which line the cursor is on, so a long list is easy to follow ("row 27 of 45").
+  function paperWhereAt(ta, key, unit) {
+    const before = ta.value.slice(0, ta.selectionStart).split("\n").length;
+    const total = ta.value.replace(/\n+$/, "").split("\n").length;
+    paperWhere[key].textContent = document.activeElement === ta && ta.value.trim() ? `${unit} ${before} of ${Math.max(before, total)}` : WHERE_TEXT[key];
+  }
+  [[paperCols, "cols", "column"], [paperRows, "rows", "row"]].forEach(([ta, key, unit]) => {
+    ["input", "keyup", "click", "focus", "blur", "select"].forEach(ev => ta.addEventListener(ev, () => paperWhereAt(ta, key, unit)));
+  });
+  [paperName, paperCols, paperRows].forEach(el => el.addEventListener("input", paperLive));
+  function openPaperPop(e) {
+    if (making) return;
+    const d = store.get(PAPER_DRAFT) || {};
+    paperName.value = d.name || ""; paperCols.value = d.cols || ""; paperRows.value = d.rows || "";
+    closeNewPop();
+    paperPop.hidden = false;
+    paperLive();
+    (paperCols.value ? paperMake.disabled ? paperCols : paperMake : paperCols).focus();
+  }
+  function closePaperPop() {
+    if (paperPop.hidden) return;
+    paperPop.hidden = true;
+    const b = document.getElementById("newPuzzle");
+    if (view === "play" && b && !b.disabled) b.focus();
+  }
+  document.getElementById("paperOpen").addEventListener("click", openPaperPop);
+  document.getElementById("paperCancel").addEventListener("click", closePaperPop);
+  paperPop.addEventListener("pointerdown", e => { if (e.target === paperPop) closePaperPop(); });
+  paperMake.addEventListener("click", () => {
+    if (paperMake.disabled) return;
+    const d = paperRead();
+    const problems = [...d.errors, ...(d.errors.length ? [] : paperCheck(d.rows, d.cols))];
+    if (problems.length) { setPaperNote(problems, true); return; }
+    setPaperNote(["Solving…"], false);
+    paperMake.disabled = true;
+    // Let the note show before solving (big boards with guesses can take a few seconds).
+    setTimeout(() => {
+      const res = paperSolve(d.rows, d.cols);
+      paperMake.disabled = false;
+      if (res.status !== "unique") {
+        // No solution: name the lines that would fit if they were left out (likely typos), if only a few.
+        const sus = res.status === "none" ? paperSuspects(d.rows, d.cols) : [];
+        const name = ({ axis, index }) => {
+          const clue = axis === "row" ? d.rows[index] : d.cols[index];
+          return `${axis === "row" ? "row" : "column"} ${index + 1} (${clue.length ? clue.join(" ") : 0})`;
+        };
+        const fit = s => s.fits ? `, which the other clues say should be ${s.fits.length ? s.fits.join(" ") : 0}` : "";
+        const where = sus.length === 1 ? ` Check ${name(sus[0])} first${fit(sus[0])}.`
+          : sus.length && sus.length <= 4 ? ` Check these first: ${sus.map(x => name(x) + fit(x)).join("; ")}.`
+          : " Compare each line with the page.";
+        setPaperNote([{
+          none: `These clues have no solution, so something is probably mistyped.${where}`,
+          multiple: "These clues have more than one solution, so something is probably mistyped.",
+          timeout: "Couldn't finish solving these clues within 10 seconds."
+        }[res.status]], true);
+        return;
+      }
+      if (P) dropIfUntouched(P.id);
+      const number = Math.max(0, ...generated.filter(q => q.paper).map(q => q.number || 0)) + 1;
+      const id = "paper-" + Date.now().toString(36) + randomSeeds(1)[0].toString(36).slice(0, 4);
+      const name = paperName.value.trim().slice(0, 60);
+      generated.push({ id, number, paper: 1, title: name || `Paper puzzle No. ${number}`, created: Date.now(), level: "paper", rows: d.rows, cols: d.cols, solution: res.solution });
+      saveGenerated();
+      store.del(PAPER_DRAFT);
+      paperPop.hidden = true;
+      showView("play");
+      openPuzzle(id);
+    }, 30);
+  });
+  // While the pop-up is open, typing works as normal but the page's shortcuts are off; Escape closes it.
+  document.addEventListener("keydown", e => {
+    if (paperPop.hidden) return;
+    if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); closePaperPop(); return; }
+    if (e.key === "Enter" && e.target === paperName) { e.preventDefault(); paperCols.focus(); }
+    e.stopImmediatePropagation();
+  }, true);
+
   // ---------- history ----------
   let view = "play", filter = "all";
   const toolbarEl = document.querySelector(".toolbar");
@@ -2456,8 +2708,8 @@ function whatIfHint(rows, cols, k) {
 
   function historyItems() {
     return allPuzzles().map(p => {
-      const rec = store.get(recKey(p.id));
-      if (!hasProgress(rec)) return null;
+      const rec = store.get(recKey(p.id)) || (p.paper ? { updated: p.created } : null);
+      if (!hasProgress(rec) && !p.paper) return null;
       const n = p.solution.length * p.solution[0].length;
       const grid = typeof rec.cells === "string" && rec.cells.length === n ? rec.cells : "0".repeat(n);
       const sol = p.solution.join("");
@@ -2489,7 +2741,7 @@ function whatIfHint(rows, cols, k) {
 
   function removeEntry(id) {
     store.del(recKey(id));
-    if (id.startsWith("gen-") && (!P || P.id !== id)) {
+    if ((id.startsWith("gen-") || id.startsWith("paper-")) && (!P || P.id !== id)) {
       generated = generated.filter(p => p.id !== id); saveGenerated();
     }
     if (P && P.id === id) openPuzzle(id); // current puzzle starts again from a blank grid
@@ -2566,7 +2818,7 @@ function whatIfHint(rows, cols, k) {
   const cur = store.get(CUR_KEY);
   if (cur && findPuzzle(cur)) openPuzzle(cur); else makePuzzle(size, level, addPuzzle, true);
   // Grade puzzles made before levels existed, one at a time in the background, so History has their levels.
-  const ungraded = generated.filter(p => !LEVELS.includes(p.level));
+  const ungraded = generated.filter(p => !p.paper && !LEVELS.includes(p.level));
   const gradeNext = () => {
     const p = ungraded.shift();
     if (!p) return;
