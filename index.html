@@ -883,9 +883,48 @@ function explainLine(clue, known, src, ctx) {
       for (const i of [e - 1, l + L]) if (i >= 0 && i < n && known[i] === 0 && !seen.has(i)) {
         seen.add(i); cellsUsed.push(i);
         reasons.push(`${cap(T.span(i, i, unit))} ${src[i] === "x" ? "is crossed" : "is already complete"}`);
+        const past = pastMark(j, i, i === l + L ? 1 : -1);
+        if (past) { reasons.push(past.text); cellsUsed.push(...past.cells); }
       }
     }
     return { reasons, cellsUsed };
+  };
+  // Why a block can't jump past the empty cell at i (dir 1: towards the end, -1: towards the start).
+  // Only when it would be the nearest block on that side: then it would have to cover the nearest
+  // filled cell there, and every way of doing that breaks (Hanna, 9 Dec 2026: "Row 9 is crossed"
+  // didn't say why the 5 couldn't start at row 10). Left out when it adds nothing: when filled cells
+  // only this block can reach already pin it on the near side, or when it can't fit past i anyway.
+  const pastMark = (j, i, dir) => {
+    const L = clue[j];
+    const others = dir > 0 ? clue.map((_, x) => x).filter(x => x < j) : clue.map((_, x) => x).filter(x => x > j);
+    if (others.some(x => (dir > 0 ? maxS[x] + clue[x] - 1 >= i : minS[x] <= i))) return null;
+    for (let t = 0; t < n; t++) if (known[t] === 1 && (dir > 0 ? t < i : t > i) && coverBy[t].length === 1 && coverBy[t][0] === j) return null;
+    let f = i + dir;
+    while (f >= 0 && f < n && known[f] !== 1) f += dir;
+    if (f < 0 || f >= n) return null;
+    const why = st => {
+      for (let t = st; t < st + L; t++) if (known[t] === 0) return { k: "x" + t, text: `goes over your ${src[t] === "x" ? "cross" : "empty cell"} in ${unit} ${t + 1}` };
+      if (st + L < n && known[st + L] === 1) return { k: "touch", text: `runs into your filled ${unit} ${st + L + 1}` };
+      if (st > 0 && known[st - 1] === 1) return { k: "touch", text: `joins your filled ${unit} ${st}` };
+      const rest = dir > 0 ? blockStarts(clue.slice(j + 1), known.slice(st + L + 1)) : blockStarts(clue.slice(0, j), known.slice(0, Math.max(0, st - 1)));
+      return rest ? { k: "other", text: "doesn't fit with your other marks" } : { k: "room", text: `leaves no room for the blocks ${dir > 0 ? "after" : "before"} it` };
+    };
+    const ways = [];
+    for (let st = f - L + 1; st <= f; st++) {
+      if (st < 0 || st + L > n || (dir > 0 ? st <= i : st + L - 1 >= i)) continue;
+      ways.push({ st, ...why(st) });
+    }
+    if (!ways.length) return null;
+    const side = unit === "row" ? (dir > 0 ? "below" : "above") : (dir > 0 ? "right of" : "left of");
+    const nm = T.block(clue, j), lead = `${cap(side)} ${unit} ${i + 1}, ${nm} would be the ${dir > 0 ? "first" : "last"} block, so it would have to cover your filled ${unit} ${f + 1}`;
+    const span = w => T.span(w.st, w.st + L - 1, unit);
+    let tail;
+    if (ways.length <= 2) tail = ": " + ways.map(w => `${span(w)}, which ${w.text}`).join("; or ");
+    else if (ways.every(w => w.k === ways[0].k)) {
+      const first = ways[0], last = ways[ways.length - 1];
+      tail = `, and every way of doing that (${span(first)} to ${span(last)}) ${first.k === "touch" ? "runs into another of your filled cells" : first.k === "room" ? "leaves no room for the other blocks" : first.k === "other" ? "clashes with your other marks" : first.text}`;
+    } else tail = `, and none of the ${ways.length} ways of doing that fit with your marks`;
+    return { text: lead + tail, cells: [f] };
   };
 
   // B: one block's possible starts overlap, once the marks are taken into account. One hint per block.
